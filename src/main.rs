@@ -29,8 +29,8 @@ fn main() {
             println!("yami-greet {}", env!("CARGO_PKG_VERSION"));
             0
         }
-        Some("-h") | Some("--help") => {
-            println!("yami-greet [--demo] | kdl [--plain] | shot [-o DIR] [--lang en|ru|pt-BR] [--size WxH]");
+        Some("-h") | Some("--help") | Some("help") => {
+            println!("yami-greet                the login screen (greetd starts it through greet-session)\nyami-greet --demo         try it in a window: the password is «yami», nothing logs in\nyami-greet kdl [--plain]  its niri config (--plain: for a niri without yami's keys)\nyami-greet shot [-o DIR] [--lang en|ru|pt-BR] [--size WxH]\n\ninstall: ./install-system.sh (asks for sudo); look: /var/lib/yami-greet/look, written by the yami shell");
             0
         }
         Some("kdl") => {
