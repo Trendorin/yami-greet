@@ -94,9 +94,13 @@ pub fn config(look: &Value, plain: bool, me: &str) -> String {
         c += "cursor {\n    xcursor-theme \"yami-cursor\"\n    xcursor-size 24\n    hide-when-typing\n}\n";
     }
     c += "input {\n    keyboard {\n";
-    let (lay, opt) = (s("kbLayout"), s("kbSwitch"));
+    let (lay, var, opt) = (s("kbLayout"), s("kbVariant"), s("kbSwitch"));
     if !plain && ok_chars(&lay, ",_-()", 120) {
         c += &format!("        xkb {{\n            layout {}\n", q(&lay));
+        // вариант раскладки системы (dvorak, colemak): пароль набирается так же, как в сеансе
+        if !var.is_empty() && ok_chars(&var, ",_-", 120) {
+            c += &format!("            variant {}\n", q(&var));
+        }
         if ok_chars(&opt, ",_-():", 200) {
             c += &format!("            options {}\n", q(&opt));
         }
@@ -122,6 +126,15 @@ pub fn config(look: &Value, plain: bool, me: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    /// вариант раскладки системы доходит до niri экрана входа; лишнее в нём — нет
+    #[test]
+    fn layout_variant() {
+        let c = super::config(&serde_json::json!({"kbLayout": "us,ru", "kbVariant": "dvorak,", "kbSwitch": "grp:alt_shift_toggle"}), false, "/x");
+        assert!(c.contains("layout \"us,ru\"\n            variant \"dvorak,\"\n"));
+        let c = super::config(&serde_json::json!({"kbLayout": "us", "kbVariant": "x\" }\nspawn"}), false, "/x");
+        assert!(!c.contains("variant") && !c.contains("spawn \""));
+    }
+
     #[test]
     fn outputs_whitelist() {
         let t = "// yami\n\noutput \"DP-2\" {\n    mode \"1920x1080@180.000\"\n    scale 1\n    transform \"normal\"\n    position x=0 y=0\n    variable-refresh-rate on-demand=true\n}\n\noutput \"HDMI-A-1\" {\n    off\n}\nspawn-at-startup \"evil\"\noutput \"x\\\" { spawn\" {\n    mode \"1x1@60;rm\"\n}\n";
