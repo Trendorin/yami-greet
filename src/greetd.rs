@@ -49,8 +49,8 @@ fn esc(out: &mut Vec<u8>, s: &str) {
 }
 
 fn wipe(v: &mut Vec<u8>) {
-    // SAFETY: запись нулей в свой буфер
-    unsafe { std::ptr::write_bytes(v.as_mut_ptr(), 0, v.len()) };
+    // запись нулей, которую оптимизатор не выбросит (буфер потом только освобождается)
+    yami_px::ui::wipe_bytes(v);
     v.clear();
 }
 
