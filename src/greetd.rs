@@ -15,6 +15,15 @@ pub enum Ask {
     Cancel,
 }
 
+impl Drop for Ask {
+    fn drop(&mut self) {
+        match self {
+            Ask::Login { pass: Some(p), .. } | Ask::Answer(Some(p)) => yami_px::ui::wipe(p),
+            _ => {}
+        }
+    }
+}
+
 /// что окно узнаёт
 pub enum Ev {
     /// PAM спрашивает: hidden — скрытый ввод (тип «secret»)
@@ -136,14 +145,15 @@ pub fn spawn(rx: Receiver<Ask>, tx: impl Fn(Ev) + Send + 'static) {
                 return;
             }
         };
-        while let Ok(a) = rx.recv() {
-            let Ask::Login { user, mut pass, cmd, env } = a else { continue };
-            if let Err(e) = login(&mut c, &rx, &tx, &user, &mut pass, &cmd, &env) {
-                tx(Ev::Lost(e.to_string()));
-                return;
-            }
+        while let Ok(mut a) = rx.recv() {
+            let Ask::Login { ref user, ref mut pass, ref cmd, ref env } = a else { continue };
+            let r = login(&mut c, &rx, &tx, user, pass, cmd, env);
             if let Some(p) = pass.as_mut() {
                 yami_px::ui::wipe(p);
+            }
+            if let Err(e) = r {
+                tx(Ev::Lost(e.to_string()));
+                return;
             }
         }
     });
@@ -186,14 +196,20 @@ fn login(c: &mut Conn, rx: &Receiver<Ask>, tx: &impl Fn(Ev), user: &str, pass: &
                     t @ ("secret" | "visible") => {
                         tx(Ev::Prompt { hidden: t == "secret", text });
                         match rx.recv() {
-                            Ok(Ask::Answer(mut a)) => {
-                                let r = c.answer(a.as_deref());
-                                if let Some(a) = a.as_mut() {
-                                    yami_px::ui::wipe(a);
+                            Ok(mut msg) => match msg {
+                                Ask::Answer(ref mut a) => {
+                                    let r = c.answer(a.as_deref());
+                                    if let Some(a) = a.as_mut() {
+                                        yami_px::ui::wipe(a);
+                                    }
+                                    r?;
                                 }
-                                r?;
-                            }
-                            _ => {
+                                _ => {
+                                    c.cancel();
+                                    return Ok(());
+                                }
+                            },
+                            Err(_) => {
                                 c.cancel();
                                 return Ok(());
                             }
@@ -217,14 +233,18 @@ fn login(c: &mut Conn, rx: &Receiver<Ask>, tx: &impl Fn(Ev), user: &str, pass: &
 /// демо без greetd: пароль «yami» впускает, второй вопрос не задаётся
 pub fn spawn_demo(rx: Receiver<Ask>, tx: impl Fn(Ev) + Send + 'static) {
     std::thread::spawn(move || {
-        while let Ok(a) = rx.recv() {
-            let Ask::Login { pass, .. } = a else { continue };
+        while let Ok(mut a) = rx.recv() {
+            let Ask::Login { ref mut pass, .. } = a else { continue };
             std::thread::sleep(std::time::Duration::from_millis(400));
-            match pass.as_deref() {
-                Some("yami") => tx(Ev::Started),
-                None => tx(Ev::Prompt { hidden: true, text: "Password:".into() }),
-                _ => tx(Ev::Failed),
+            let res = match pass.as_deref() {
+                Some("yami") => Ev::Started,
+                None => Ev::Prompt { hidden: true, text: "Password:".into() },
+                _ => Ev::Failed,
+            };
+            if let Some(p) = pass.as_mut() {
+                yami_px::ui::wipe(p);
             }
+            tx(res);
         }
     });
 }
@@ -250,8 +270,7 @@ mod tests {
     /// greetd понарошку: неверный пароль, потом верный со вторым фактором и запуском сеанса
     #[test]
     fn flow() {
-        let dir = std::env::temp_dir().join(format!("yami-greet-test-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&dir);
+        let dir = yami_px::paths::private_tmp("yami-greet-test").unwrap();
         let sock = dir.join("g.sock");
         let l = UnixListener::bind(&sock).unwrap();
         std::env::set_var("GREETD_SOCK", &sock);

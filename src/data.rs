@@ -42,7 +42,12 @@ pub struct Session {
 
 fn login_defs() -> (u32, u32) {
     let t = std::fs::read_to_string("/etc/login.defs").unwrap_or_default();
-    let get = |k: &str, d: u32| t.lines().filter_map(|l| l.trim().strip_prefix(k)).find_map(|v| v.split_whitespace().next()?.parse().ok()).unwrap_or(d);
+    let get = |k: &str, d: u32| {
+        t.lines()
+            .filter_map(|l| l.trim().strip_prefix(k).filter(|r| r.starts_with(char::is_whitespace)))
+            .find_map(|v| v.split_whitespace().next()?.parse().ok())
+            .unwrap_or(d)
+    };
     (get("UID_MIN", 1000), get("UID_MAX", 60000))
 }
 

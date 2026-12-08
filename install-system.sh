@@ -138,9 +138,9 @@ system() {
   local user="" bin="" cursor="" enable=1 only=0
   while (($#)); do
     case "$1" in
-      --system) user="$2"; shift ;;
-      --bin) bin="$2"; shift ;;
-      --cursor) cursor="$2"; shift ;;
+      --system) user="${2:?missing user for --system}"; shift ;;
+      --bin) bin="${2:?missing path for --bin}"; shift ;;
+      --cursor) cursor="${2:?missing path for --cursor}"; shift ;;
       --no-enable) enable=0 ;;
       --bin-only) only=1 ;;
       *) echo "unknown: $1" >&2; exit 2 ;;
@@ -173,11 +173,19 @@ system() {
   fi
   install -Dm755 "$ROOT/greet-session" /usr/local/lib/yami/greet-session
   install -Dm644 -t /usr/local/share/yami-greet/fonts "$ROOT/fonts/Tiny5.ttf" "$ROOT/fonts/DotGothic16-Regular.ttf" "$ROOT/fonts/OFL-tiny5.txt" "$ROOT/fonts/OFL-dotgothic16.txt"
-  # the pixel cursor: niri of the login screen reads /usr/share/icons only
-  if [[ -n $cursor && -d $cursor ]]; then
-    rm -rf -- /usr/share/icons/yami-cursor
-    cp -r "$cursor" /usr/share/icons/yami-cursor
-    chmod -R a+rX /usr/share/icons/yami-cursor
+  # the pixel cursor: niri of the login screen reads /usr/share/icons only. Reject any symlink
+  # pointing outside $cursor before copying as root so an unprivileged directory cannot plant links
+  if [[ -n $cursor && -d $cursor && ! -L $cursor ]]; then
+    local bad_link=0 l target
+    while IFS= read -r -d '' l; do
+      target="$(readlink "$l" || true)"
+      if [[ -z $target || $target == /* || $target == *..* ]]; then bad_link=1; break; fi
+    done < <(find "$cursor" -type l -print0)
+    if ((!bad_link)); then
+      rm -rf -- /usr/share/icons/yami-cursor
+      cp -a --no-preserve=ownership "$cursor" /usr/share/icons/yami-cursor
+      find /usr/share/icons/yami-cursor ! -type l -exec chmod a+rX {} +
+    fi
   fi
   seat_setup "$g"
   # greetd's own config is kept once (./install.sh --uninstall puts it back); its terminal stays
@@ -242,7 +250,9 @@ fi
 # the updater's clone builds into the cache (install.sh did it a moment ago): the same target, so
 # nothing is built twice; a checkout of your own builds into its shell/target
 TARGET="${CARGO_TARGET_DIR:-}"
-[[ -z $TARGET && $ROOT == "${XDG_DATA_HOME:-$HOME/.local/share}/yami/src" ]] && TARGET="${XDG_CACHE_HOME:-$HOME/.cache}/yami/target"
+if [[ -z $TARGET && ( $ROOT == "${XDG_DATA_HOME:-$HOME/.local/share}/yami/src" || $ROOT == "${XDG_DATA_HOME:-$HOME/.local/share}/yami/modules/yami-greet" ) ]]; then
+  TARGET="${XDG_CACHE_HOME:-$HOME/.cache}/yami/target"
+fi
 TARGET="${TARGET:-$ROOT/target}"
 # готовый бинарь лежит рядом (установка из архива выпуска): собирать нечего
 GREET="$ROOT/yami-greet"
@@ -257,7 +267,7 @@ if command -v yami-shell >/dev/null; then yami-shell recolor --cursor-to "$TMP/y
 # the login manager greetd replaces (systemd): ./install.sh --uninstall enables it again; on OpenRC
 # and runit the root half writes them down itself (/var/lib/yami-greet/replaced)
 STATE_D="${XDG_STATE_HOME:-$HOME/.local/state}/yami"
-prev="$(basename "$(readlink /etc/systemd/system/display-manager.service 2>/dev/null)" .service)"
+prev="$(basename "$(readlink /etc/systemd/system/display-manager.service 2>/dev/null || true)" .service 2>/dev/null || true)"
 if [[ -n $prev && $prev != greetd && ! -s $STATE_D/login-dm ]]; then
   mkdir -p "$STATE_D" && printf '%s\n' "$prev" >"$STATE_D/login-dm"
 fi

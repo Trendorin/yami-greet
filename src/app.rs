@@ -262,7 +262,7 @@ impl App {
                 self.dirty_all();
             }
         }
-        if idle > IDLE_WIPE && !self.g.field.text.is_empty() && matches!(self.g.phase, Phase::Pass | Phase::Name) {
+        if idle > IDLE_WIPE && !self.g.field.text.is_empty() && matches!(self.g.phase, Phase::Pass | Phase::Name | Phase::Prompt { hidden: true }) {
             self.g.field.wipe();
             self.dirty_main();
         }
