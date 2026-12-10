@@ -133,6 +133,31 @@ uninit() {
 # SELinux (Fedora): files copied by root keep the label of where they came from, greetd could not run them
 relabel() { command -v restorecon >/dev/null 2>&1 && restorecon -R "$@" 2>/dev/null || true; }
 
+# Validate the copy inside a root-owned directory. The source can change while it is being copied.
+install_cursor() {
+  local cursor="$1" dest="$2" stage entry target valid=1
+  [[ -d $cursor && ! -L $cursor ]] || return 0
+  stage="$(mktemp -d "${dest%/*}/.yami-cursor.XXXXXX")" || return 1
+  if cp -a --no-preserve=ownership -- "$cursor" "$stage/theme" && [[ -d $stage/theme && ! -L $stage/theme ]] &&
+     find "$stage/theme" ! -type d ! -type f -print0 >"$stage/entries"; then
+    while IFS= read -r -d '' entry; do
+      if [[ ! -L $entry ]] || ! target="$(readlink -- "$entry")" || [[ -z $target || $target == /* || /$target/ == */../* ]]; then
+        valid=0
+        break
+      fi
+    done <"$stage/entries"
+  else
+    valid=0
+  fi
+  if ((valid)); then
+    find "$stage/theme" -type d -exec chmod 00755 {} + &&
+      find "$stage/theme" -type f -exec chmod 0644 {} + &&
+      rm -rf -- "$dest" && mv -T -- "$stage/theme" "$dest" || valid=0
+  fi
+  rm -rf -- "$stage"
+  ((valid))
+}
+
 # the root half: the binary, folders, greet-session, fonts, cursor, greetd's config, the init system
 system() {
   local user="" bin="" cursor="" enable=1 only=0
@@ -150,7 +175,8 @@ system() {
   ((EUID == 0)) || { echo "install-system.sh --system runs as root" >&2; exit 1; }
   [[ $user =~ ^[a-z_][a-z0-9_.-]*\$?$ ]] && getent passwd "$user" >/dev/null || { echo "no such user: $user" >&2; exit 1; }
   if [[ -n $bin ]]; then
-    install -Dm755 "$bin" /usr/local/bin/.yami-greet.new && mv -f /usr/local/bin/.yami-greet.new /usr/local/bin/yami-greet
+    install -Dm755 "$bin" /usr/local/bin/.yami-greet.new
+    mv -f /usr/local/bin/.yami-greet.new /usr/local/bin/yami-greet
     relabel /usr/local/bin/yami-greet
   fi
   ((only)) && return 0
@@ -173,19 +199,9 @@ system() {
   fi
   install -Dm755 "$ROOT/greet-session" /usr/local/lib/yami/greet-session
   install -Dm644 -t /usr/local/share/yami-greet/fonts "$ROOT/fonts/Tiny5.ttf" "$ROOT/fonts/DotGothic16-Regular.ttf" "$ROOT/fonts/OFL-tiny5.txt" "$ROOT/fonts/OFL-dotgothic16.txt"
-  # the pixel cursor: niri of the login screen reads /usr/share/icons only. Reject any symlink
-  # pointing outside $cursor before copying as root so an unprivileged directory cannot plant links
-  if [[ -n $cursor && -d $cursor && ! -L $cursor ]]; then
-    local bad_link=0 l target
-    while IFS= read -r -d '' l; do
-      target="$(readlink "$l" || true)"
-      if [[ -z $target || $target == /* || $target == *..* ]]; then bad_link=1; break; fi
-    done < <(find "$cursor" -type l -print0)
-    if ((!bad_link)); then
-      rm -rf -- /usr/share/icons/yami-cursor
-      cp -a --no-preserve=ownership "$cursor" /usr/share/icons/yami-cursor
-      find /usr/share/icons/yami-cursor ! -type l -exec chmod a+rX {} +
-    fi
+  # the pixel cursor: niri of the login screen reads /usr/share/icons only
+  if [[ -n $cursor ]]; then
+    install_cursor "$cursor" /usr/share/icons/yami-cursor || echo "could not install the yami cursor" >&2
   fi
   seat_setup "$g"
   # greetd's own config is kept once (./install.sh --uninstall puts it back); its terminal stays
@@ -193,8 +209,10 @@ system() {
   if [[ -f $CONF ]] && ! head -n1 "$CONF" | grep -q '^# yami:' && [[ ! -e $CONF.yami-orig ]]; then
     cp -p "$CONF" "$CONF.yami-orig"
   fi
-  local vt
-  vt="$(awk '/^[[:space:]]*\[/ { s = $0 } s ~ /terminal/ && /^[[:space:]]*vt[[:space:]]*=/ { sub(/^[^=]*=[[:space:]]*/, ""); print; exit }' "$CONF.yami-orig" 2>/dev/null)"
+  local vt=""
+  if [[ -f $CONF.yami-orig ]]; then
+    vt="$(awk '/^[[:space:]]*\[/ { s = $0 } s ~ /terminal/ && /^[[:space:]]*vt[[:space:]]*=/ { sub(/^[^=]*=[[:space:]]*/, ""); print; exit }' "$CONF.yami-orig")"
+  fi
   [[ $vt =~ ^([0-9]+|\"[a-z]+\")$ ]] || vt=1
   # without systemd nothing stops the getty on tty1 for greetd: the login screen takes VT 7
   [[ $INIT != systemd && $vt == 1 ]] && vt=7
