@@ -18,7 +18,7 @@ use smithay_client_toolkit::{
     registry::{ProvidesRegistryState, RegistryState},
     registry_handlers,
     seat::{
-        keyboard::{KeyEvent, KeyboardHandler, Keysym, Modifiers, RawModifiers},
+        keyboard::{KeyEvent, KeyboardHandler, Keymap, Keysym, Modifiers, RawModifiers},
         pointer::{cursor_shape::CursorShapeManager, PointerEvent, PointerEventKind, PointerHandler},
         Capability, SeatHandler, SeatState,
     },
@@ -86,6 +86,7 @@ pub struct App {
     pointer: Option<wl_pointer::WlPointer>,
     keyboard: Option<wl_keyboard::WlKeyboard>,
     mods: Modifiers,
+    layouts: crate::keys::Layouts,
     surfs: Vec<Out>,
     next_id: u32,
     /// поверхность с клавиатурой (на ней поле входа)
@@ -159,6 +160,7 @@ pub fn run(g: G, fonts: Fonts, t0: Instant) -> i32 {
         pointer: None,
         keyboard: None,
         mods: Modifiers::default(),
+        layouts: crate::keys::Layouts::default(),
         surfs: vec![],
         next_id: 1,
         kb_on: None,
@@ -538,6 +540,7 @@ impl App {
             return;
         }
         let ctrl = self.mods.ctrl;
+        let ch = self.layouts.chord(e.raw_code);
         match e.keysym {
             Keysym::Return | Keysym::KP_Enter => self.submit(),
             Keysym::Escape => {
@@ -556,9 +559,9 @@ impl App {
             Keysym::Right => g.field.right(),
             Keysym::Home => g.field.home(),
             Keysym::End => g.field.end(),
-            // по физическим клавишам: и в русской раскладке
-            _ if ctrl && e.raw_code == 30 => g.field.select_all(),
-            _ if ctrl && e.raw_code == 22 => g.field.wipe(),
+            // по букве раскладки (Ctrl+A там, где A на AZERTY), в русской — по первой латинской
+            _ if ctrl && ch == Some('a') => g.field.select_all(),
+            _ if ctrl && ch == Some('u') => g.field.wipe(),
             _ if ctrl || self.mods.alt || self.mods.logo => {}
             _ => {
                 if let Some(t) = e.utf8.as_deref().filter(|t| !t.is_empty()) {
@@ -751,11 +754,18 @@ impl KeyboardHandler for App {
     fn release_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, _: KeyEvent) {}
     fn update_modifiers(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, m: Modifiers, _: RawModifiers, layout: u32) {
         self.mods = m;
+        self.layouts.active = layout as usize;
         if self.g.caps != m.caps_lock || self.g.layout != layout as usize {
             self.g.caps = m.caps_lock;
             self.g.layout = layout as usize;
             self.dirty_main();
         }
+    }
+    // раскладки для сочетаний: новая карта приходит при входе в окно и при смене раскладок в композиторе
+    fn update_keymap(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, km: Keymap<'_>) {
+        let active = self.layouts.active;
+        self.layouts = crate::keys::Layouts::from_string(km.as_string());
+        self.layouts.active = active;
     }
 }
 
