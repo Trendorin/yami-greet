@@ -14,6 +14,7 @@ mod draw;
 mod greetd;
 mod i18n;
 mod kdl;
+mod keys;
 mod niri;
 
 use draw::{Phase, G};
