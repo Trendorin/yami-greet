@@ -248,6 +248,9 @@ pub fn wall() -> Option<Img> {
     let img = r.decode().ok()?;
     drop(bytes);
     let (w, h) = (img.width() as i32, img.height() as i32);
+    if w <= 0 || h <= 0 || (w as u64).saturating_mul(h as u64).saturating_mul(4) > (160 << 20) {
+        return None;
+    }
     let px: Vec<u32> = match img {
         image::DynamicImage::ImageRgb8(i) => i.pixels().map(|p| 0xff00_0000 | (p.0[0] as u32) << 16 | (p.0[1] as u32) << 8 | p.0[2] as u32).collect(),
         other => {

@@ -139,7 +139,11 @@ pub fn spawn(rx: Receiver<Ask>, tx: impl Fn(Ev) + Send + 'static) {
             return;
         };
         let mut c = match UnixStream::connect(&path) {
-            Ok(s) => Conn { s },
+            Ok(s) => {
+                let _ = s.set_read_timeout(Some(std::time::Duration::from_secs(15)));
+                let _ = s.set_write_timeout(Some(std::time::Duration::from_secs(15)));
+                Conn { s }
+            }
             Err(e) => {
                 tx(Ev::Lost(e.to_string()));
                 return;

@@ -61,7 +61,7 @@ pub fn outputs(text: &str) -> String {
                 }
             }
             ["position", x, y] => {
-                let n = |s: &str, k: &str| s.strip_prefix(k).and_then(|v| v.parse::<i32>().ok()).filter(|v| v.abs() <= 65536);
+                let n = |s: &str, k: &str| s.strip_prefix(k).and_then(|v| v.parse::<i32>().ok()).filter(|v| v.unsigned_abs() <= 65536);
                 if let (Some(x), Some(y)) = (n(x, "x="), n(y, "y=")) {
                     out += &format!("    position x={x} y={y}\n");
                 }
@@ -76,7 +76,21 @@ pub fn outputs(text: &str) -> String {
 }
 
 fn q(s: &str) -> String {
-    format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for ch in s.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if c.is_control() => {}
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
 }
 
 /// весь конфиг; me — путь к yami-greet

@@ -262,7 +262,7 @@ impl App {
                 self.dirty_all();
             }
         }
-        if idle > IDLE_WIPE && !self.g.field.text.is_empty() && matches!(self.g.phase, Phase::Pass | Phase::Name | Phase::Prompt { hidden: true }) {
+        if idle > IDLE_WIPE && !self.g.field.text.is_empty() && matches!(self.g.phase, Phase::Pass | Phase::Name | Phase::Prompt { .. }) {
             self.g.field.wipe();
             self.dirty_main();
         }
@@ -408,8 +408,10 @@ impl App {
                 g.phase = back;
             }
             Ev::Started => {
-                let session = g.sessions.get(g.session).map(|s| s.id.clone()).unwrap_or_default();
-                crate::data::remember(&g.user_name(), &session);
+                if !g.demo {
+                    let session = g.sessions.get(g.session).map(|s| s.id.clone()).unwrap_or_default();
+                    crate::data::remember(&g.user_name(), &session);
+                }
                 g.phase = Phase::Done;
                 g.status.clear();
                 g.gone = Some(Instant::now());
