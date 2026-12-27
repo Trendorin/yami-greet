@@ -140,7 +140,8 @@ pub fn spawn(rx: Receiver<Ask>, tx: impl Fn(Ev) + Send + 'static) {
         };
         let mut c = match UnixStream::connect(&path) {
             Ok(s) => {
-                let _ = s.set_read_timeout(Some(std::time::Duration::from_secs(15)));
+                // PAM думает долго: палец ждут до 99 с (pam_fprintd: 30 с × 3), это не обрыв связи
+                let _ = s.set_read_timeout(Some(std::time::Duration::from_secs(180)));
                 let _ = s.set_write_timeout(Some(std::time::Duration::from_secs(15)));
                 Conn { s }
             }

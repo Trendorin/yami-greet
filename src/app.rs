@@ -364,10 +364,9 @@ impl App {
             vp.set_destination(w, h);
         }
         surf.damage_buffer(0, 0, pw, ph);
-        if s.anim {
-            surf.frame(&self.qh, surf.clone());
-            s.frame_pending = true;
-        }
+        // следующий кадр — не раньше, чем монитор покажет этот (мышь на 1000 Гц не рисует 1000 раз в секунду)
+        surf.frame(&self.qh, surf.clone());
+        s.frame_pending = true;
         let _ = buffer.attach_to(&surf);
         surf.commit();
         if self.up.is_none() {
@@ -502,6 +501,7 @@ impl App {
                 std::thread::spawn(crate::niri::next_layout);
             }
             Act::Sleep | Act::Reboot | Act::PowerOff if g.power && g.opts.power => {
+                g.bad = false;
                 let (cmd, msg) = match a {
                     Act::Sleep => ("suspend", "засыпаю…"),
                     Act::Reboot => ("reboot", "перезагружаю…"),
@@ -511,6 +511,15 @@ impl App {
                     g.status = crate::i18n::tr("в демо не выключаю").to_string();
                 } else {
                     g.status = crate::i18n::tr(msg).to_string();
+                    // после пробуждения (и если logind отказал) надпись не остаётся
+                    let said = g.status.clone();
+                    let _ = self.handle.insert_source(Timer::from_duration(Duration::from_secs(6)), move |_, _, app: &mut App| {
+                        if app.g.status == said {
+                            app.g.status.clear();
+                            app.dirty_all();
+                        }
+                        TimeoutAction::Drop
+                    });
                     // logind (и elogind): экран входа — активный сеанс, polkit пускает
                     let _ = std::process::Command::new("loginctl").arg(cmd).stdin(std::process::Stdio::null()).spawn().map(|mut c| std::thread::spawn(move || c.wait()));
                 }
@@ -598,6 +607,7 @@ impl App {
     fn on_pointer(&mut self, e: &PointerEvent) {
         let Some(id) = self.surf_id(&e.surface) else { return };
         let (x, y) = e.position;
+        let was = self.ptr.filter(|p| p.0 == id).and_then(|p| self.zone_at(id, p.1, p.2)).map(|z| z.r);
         match e.kind {
             PointerEventKind::Enter { serial } => {
                 self.enter_serial = serial;
@@ -618,6 +628,10 @@ impl App {
                     _ => Shape::Default,
                 };
                 self.set_cursor(shape);
+                // под курсором то же самое — рисовать нечего
+                if self.zone_at(id, x, y).map(|z| z.r) == was {
+                    return;
+                }
             }
             PointerEventKind::Press { button, .. } => {
                 self.wake();

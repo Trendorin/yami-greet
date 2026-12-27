@@ -181,12 +181,14 @@ pub fn draw(ui: &mut Ui, g: &G, w: i32, h: i32, main: bool) {
             let l = layout_label(g);
             let bw = ui.w(PX, &l) + 44;
             ui.button(R::new(x, by, bw, 32), &l, "keys", Tone::Plain, false, true, Act::Layout);
+            x += bw + 8;
         }
         if g.opts.power && g.power {
             let btns: [(&str, &str, Act); 3] = [("сон", "moon", Act::Sleep), ("перезагрузка", "reboot", Act::Reboot), ("выключить", "power", Act::PowerOff)];
             let ws: Vec<i32> = btns.iter().map(|b| ui.w(PX, b.0) + 44).collect();
             let total: i32 = ws.iter().sum::<i32>() + 8 * (ws.len() as i32 - 1);
-            let mut x = (w - total) / 2;
+            // по центру; длинное имя сеанса на узком экране сдвигает их вправо
+            let mut x = ((w - total) / 2).max(x + 16);
             for (b, bw) in btns.into_iter().zip(ws) {
                 ui.button(R::new(x, by, bw, 32), b.0, b.1, Tone::Ghost, false, true, b.2);
                 x += bw + 8;
@@ -243,7 +245,7 @@ fn draw_login(ui: &mut Ui, g: &G, w: i32, dy: i32) {
     ui.field(fr, &g.field, &hint, focused, masked, Act::Field);
     // состояние: проверка, ошибка, caps lock, подсказка
     let (status, sc) = if !g.status.is_empty() {
-        (g.status.clone(), if g.bad || g.fails > 0 { t.ember } else { t.text_dim })
+        (g.status.clone(), if g.bad { t.ember } else { t.text_dim })
     } else if g.phase == Phase::Busy {
         ("проверяю…".to_string(), t.text_dim)
     } else if g.caps {
