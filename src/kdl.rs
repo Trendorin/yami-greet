@@ -75,6 +75,29 @@ pub fn outputs(text: &str) -> String {
     out
 }
 
+/// имена разъёмов, к которым сейчас подключён экран (/sys/class/drm/card1-eDP-1/status)
+fn connected(drm: &std::path::Path) -> Vec<String> {
+    let mut v: Vec<String> = std::fs::read_dir(drm)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| std::fs::read_to_string(e.path().join("status")).is_ok_and(|s| s.trim() == "connected"))
+        .filter_map(|e| Some(e.file_name().to_str()?.split_once('-')?.1.to_string()))
+        .collect();
+    v.sort();
+    v
+}
+
+/// Выключенный в настройках экран остаётся выключенным, только если светит другой: монитор вынули,
+/// а встроенный выключен — экрана входа не было бы видно вовсе. here пуст — спросить не у кого, как есть
+fn keep_lit(blocks: &str, here: &[String]) -> String {
+    let off = |n: &str| blocks.contains(&format!("output \"{n}\" {{\n    off\n"));
+    if here.is_empty() || here.iter().any(|n| !off(n)) {
+        return blocks.to_string();
+    }
+    blocks.lines().filter(|l| l.trim() != "off").map(|l| format!("{l}\n")).collect()
+}
+
 fn q(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
     out.push('"');
@@ -125,7 +148,7 @@ pub fn config(look: &Value, plain: bool, me: &str) -> String {
     }
     c += "    }\n    touchpad {\n        tap\n    }\n}\n";
     if !plain {
-        c += &outputs(&s("outputs"));
+        c += &keep_lit(&outputs(&s("outputs")), &connected(std::path::Path::new("/sys/class/drm")));
     }
     // экран входа вышел (вошли, упал, выключают) — niri следом; код выхода — greet-session (в свою
     // папку XDG_RUNTIME_DIR, её создаёт greet-session; без неё — никуда, не в общий /tmp). niri
@@ -140,6 +163,18 @@ pub fn config(look: &Value, plain: bool, me: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    /// выключенный экран не остаётся единственным: без второго монитора встроенный светит
+    #[test]
+    fn the_only_screen_is_lit() {
+        let o = super::outputs("output \"eDP-1\" {\n    off\n}\n\noutput \"HDMI-A-1\" {\n    mode \"1920x1080@60.000\"\n}\n");
+        let v = |x: &[&str]| x.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(super::keep_lit(&o, &v(&["HDMI-A-1", "eDP-1"])), o);
+        assert_eq!(super::keep_lit(&o, &v(&["DP-7", "eDP-1"])), o);
+        assert_eq!(super::keep_lit(&o, &[]), o);
+        let lit = super::keep_lit(&o, &v(&["eDP-1"]));
+        assert!(!lit.contains("off") && lit.contains("output \"eDP-1\" {\n}\n") && lit.contains("mode"), "{lit}");
+    }
+
     /// вариант раскладки системы доходит до niri экрана входа; лишнее в нём — нет
     #[test]
     fn layout_variant() {
