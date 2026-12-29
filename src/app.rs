@@ -549,6 +549,13 @@ impl App {
             return;
         }
         let ctrl = self.mods.ctrl;
+        // на латинских раскладках (AZERTY, QWERTZ, Dvorak…) — буква по keysym, на нелатинских — место клавиши
+        let code = match e.keysym.key_char().map(|ch| ch.to_ascii_lowercase()) {
+            Some('a') => 30,
+            Some('u') => 22,
+            Some('a'..='z') => 0,
+            _ => e.raw_code,
+        };
         match e.keysym {
             Keysym::Return | Keysym::KP_Enter => self.submit(),
             Keysym::Escape => {
@@ -567,9 +574,8 @@ impl App {
             Keysym::Right => g.field.right(),
             Keysym::Home => g.field.home(),
             Keysym::End => g.field.end(),
-            // по физическим клавишам: и в русской раскладке
-            _ if ctrl && e.raw_code == 30 => g.field.select_all(),
-            _ if ctrl && e.raw_code == 22 => g.field.wipe(),
+            _ if ctrl && code == 30 => g.field.select_all(),
+            _ if ctrl && code == 22 => g.field.wipe(),
             _ if ctrl || self.mods.alt || self.mods.logo => {}
             _ => {
                 if let Some(t) = e.utf8.as_deref().filter(|t| !t.is_empty()) {
