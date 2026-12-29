@@ -295,4 +295,5 @@ yami-shell login sync >/dev/null 2>&1 || true
 echo "login screen: yami-greet in greetd ($(/usr/local/bin/yami-greet --version))"
 # SDDM (the login screen before 2.6, often installed by this installer) is off now, not removed: it
 # may be KDE's. Once the new login screen has let you in, `yami doctor` prints the command to remove it
-command -v sddm >/dev/null && echo "SDDM is turned off, not removed; after the first login here, yami doctor tells how to remove it if nothing else uses it"
+# «if», not «&&»: without SDDM a last line that fails would make the whole install look failed
+if command -v sddm >/dev/null; then echo "SDDM is turned off, not removed; after the first login here, yami doctor tells how to remove it if nothing else uses it"; fi
